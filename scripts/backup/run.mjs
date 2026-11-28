@@ -10,6 +10,8 @@ import {
   snapshot,
 } from "./core.mjs";
 import { connectProviders, safeProviderPhase } from "./providers.mjs";
+import { withSharedStagingProviders } from "./shared-staging-providers.mjs";
+import { withSharedBudgetEntry } from "./production-candidate/shared-budget-entry.mjs";
 import {
   createRecurringAdapters,
   recurringUsageTelemetry,
@@ -28,7 +30,50 @@ try {
     ),
   }));
   const config = configFromEnv(process.env);
-  providers = await connectProviders(config);
+  if (process.env.SHARED_BUDGET_REQUIRED === "true") {
+    const shared = await withSharedBudgetEntry("staging", {
+      work: ({ authority, request }) =>
+        withSharedStagingProviders(config, request, {
+          authority,
+          allowRequest: () => true, // The B2 transport enforces provider hosts and bounded bodies.
+          work: ({ providers: raw }) => execute(config, raw),
+        }),
+    });
+    requireSafe(
+      shared.executed === true,
+      "shared_budget_operation_not_granted",
+    );
+    console.log(
+      JSON.stringify({
+        telemetry: "shared_budget",
+        status: shared.status,
+        usage: shared.usage,
+        earlyAlertRequired: shared.earlyAlertRequired,
+      }),
+    );
+  } else {
+    await execute(config, connectProviders(config));
+  }
+} catch (e) {
+  // Never retry a denied/closed shared operation through legacy credentials.
+  await reportFailure(e);
+} finally {
+  try {
+    const usage = recurringUsageTelemetry(providers);
+    if (usage) console.log(JSON.stringify(usage));
+  } catch {
+    console.warn(
+      JSON.stringify({
+        telemetry: "adapter_usage_unavailable",
+        environment: "staging",
+      }),
+    );
+  }
+  if (providers) await providers.close().catch(() => {});
+}
+
+async function execute(config, raw) {
+  providers = raw;
   if (config.adaptersVersion) {
     providers = createRecurringAdapters(providers, config);
   }
@@ -100,7 +145,9 @@ try {
       }),
     );
   }
-} catch (e) {
+}
+
+async function reportFailure(e) {
   if (providers && ["backup", "backup-packed"].includes(process.argv[2])) {
     await recordAttempt(providers.b2, "failure").catch(() => {
       console.warn(
@@ -130,18 +177,4 @@ try {
     }),
   );
   process.exitCode = 1;
-} finally {
-  // Telemetry must never turn an accepted copy into a failed backup.
-  try {
-    const usage = recurringUsageTelemetry(providers);
-    if (usage) console.log(JSON.stringify(usage));
-  } catch {
-    console.warn(
-      JSON.stringify({
-        telemetry: "adapter_usage_unavailable",
-        environment: "staging",
-      }),
-    );
-  }
-  if (providers) await providers.close().catch(() => {});
 }

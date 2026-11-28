@@ -591,20 +591,30 @@ export function connectProviders(
   c,
   {
     fetcher = fetch,
+    b2Fetcher,
+    requireSharedB2 = false,
     pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   } = {},
 ) {
+  requireSafe(
+    !requireSharedB2 || typeof b2Fetcher === "function",
+    "shared_b2_transport_required",
+  );
   const {
     projectRef: STAGE,
     b2Bucket: B2_BUCKET,
     b2Name: B2_NAME,
   } = c.scope;
-  const request = (url, options = {}) =>
-    fetcher(url, {
+  const request = (url, options = {}) => {
+    const isB2 = /(?:^|\.)backblazeb2\.com$|(?:^|\.)backblaze\.com$/.test(
+      new URL(url).hostname,
+    );
+    return (isB2 && b2Fetcher ? b2Fetcher : fetcher)(url, {
       ...options,
       redirect: "error",
       signal: AbortSignal.timeout(45000),
     });
+  };
   const json = async (
     url,
     options = {},
@@ -696,10 +706,14 @@ export function connectProviders(
           service: "s3",
           region: "us-east-005",
         });
+        const signed = await aws.sign(reader.s3ApiUrl + "/", {
+          redirect: "error",
+          signal: AbortSignal.timeout(45000),
+        });
         const xml = (await boundedBytes(
-          await aws.fetch(reader.s3ApiUrl + "/", {
-            redirect: "error",
-            signal: AbortSignal.timeout(45000),
+          await request(signed.url, {
+            method: signed.method,
+            headers: signed.headers,
           }),
           1024 * 1024,
         )).toString();
