@@ -52,6 +52,11 @@ jobs:
         if: github.event_name == 'schedule' || inputs.mode == 'cadence-check' || inputs.mode == 'scheduled-backup'
         working-directory: scripts/backup
         env:
+          SHARED_BUDGET_REQUIRED: ${{ vars.SHARED_BUDGET_REQUIRED }}
+          SHARED_BUDGET_MODE: ledger
+          SHARED_BUDGET_URL: ${{ vars.SHARED_BUDGET_URL }}
+          SHARED_BUDGET_KEY: ${{ secrets.SHARED_BUDGET_KEY }}
+          SHARED_BUDGET_BINDING: ${{ vars.SHARED_BUDGET_BINDING }}
           XFINDER_ENVIRONMENT: staging
           BACKUP_TRIGGER_CRON: ${{ github.event.schedule }}
           BACKUP_ZERO_COST_VERIFIED: ${{ vars.BACKUP_ZERO_COST_VERIFIED }}
@@ -80,6 +85,11 @@ jobs:
         if: ((github.event_name == 'schedule' || inputs.mode == 'scheduled-backup') && steps.cadence.outputs.due == 'true') || (github.event_name != 'schedule' && inputs.mode != 'scheduled-backup' && inputs.mode != 'selftest' && inputs.mode != 'cadence-check' && inputs.mode != 'configuration-backup')
         working-directory: scripts/backup
         env:
+          SHARED_BUDGET_REQUIRED: ${{ vars.SHARED_BUDGET_REQUIRED }}
+          SHARED_BUDGET_MODE: ledger
+          SHARED_BUDGET_URL: ${{ vars.SHARED_BUDGET_URL }}
+          SHARED_BUDGET_KEY: ${{ secrets.SHARED_BUDGET_KEY }}
+          SHARED_BUDGET_BINDING: ${{ vars.SHARED_BUDGET_BINDING }}
           XFINDER_ENVIRONMENT: staging
           BACKUP_TRIGGER_CRON: ${{ github.event.schedule }}
           BACKUP_ZERO_COST_VERIFIED: ${{ vars.BACKUP_ZERO_COST_VERIFIED }}
@@ -106,6 +116,11 @@ jobs:
         if: vars.CONFIGURATION_BACKUP_ENABLED == 'true' && (inputs.mode == 'configuration-backup' || (vars.CONFIGURATION_BACKUP_SCHEDULE_ENABLED == 'true' && (((github.event_name == 'schedule' || inputs.mode == 'scheduled-backup') && steps.cadence.outputs.due == 'true') || inputs.mode == 'backup' || inputs.mode == 'backup-packed')))
         working-directory: scripts/backup
         env:
+          SHARED_BUDGET_REQUIRED: ${{ vars.SHARED_BUDGET_REQUIRED }}
+          SHARED_BUDGET_MODE: ledger
+          SHARED_BUDGET_URL: ${{ vars.SHARED_BUDGET_URL }}
+          SHARED_BUDGET_KEY: ${{ secrets.SHARED_BUDGET_KEY }}
+          SHARED_BUDGET_BINDING: ${{ vars.SHARED_BUDGET_BINDING }}
           XFINDER_ENVIRONMENT: staging
           BACKUP_ZERO_COST_VERIFIED: ${{ vars.BACKUP_ZERO_COST_VERIFIED }}
           BACKUP_ADAPTERS_VERSION: ${{ vars.BACKUP_ADAPTERS_VERSION }}

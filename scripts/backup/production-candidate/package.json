@@ -1,0 +1,12 @@
+{
+  "name": "isolated-production-backup-candidate",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "simulate": "node run.mjs simulate",
+    "preflight": "node run.mjs preflight"
+  },
+  "dependencies": { "age-encryption": "0.3.1", "postgres": "3.4.7" }
+}

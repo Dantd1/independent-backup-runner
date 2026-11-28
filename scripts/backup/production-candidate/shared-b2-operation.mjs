@@ -92,8 +92,18 @@ export async function runSharedB2Operation(input, {
       await assertLive();
       // The aggregate download cap includes metadata, failed attempts and readback.
       const headers = new Headers(response.headers);
+      const declared = headers.get("content-length");
+      // Do not hide a provider identity/length failure from existing recovery code.
+      check(
+        options.method === "HEAD" || headers.has("content-encoding") ||
+          declared === null ||
+          /^\d+$/.test(declared) && Number(declared) === response.bytes.length,
+        "shared_b2_response_length_mismatch",
+      );
       headers.delete("content-encoding");
-      headers.set("content-length", String(response.bytes.length));
+      if (options.method !== "HEAD") {
+        headers.set("content-length", String(response.bytes.length));
+      }
       const result = new Response(response.bytes, {
         status: response.status,
         headers,

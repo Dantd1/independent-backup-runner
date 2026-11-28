@@ -15,7 +15,7 @@ const positive = (v) => Number.isSafeInteger(v) && v > 0;
 // No endpoint, credential or schedule is installed by this module.
 export function createSharedConsumptionAuthority(
   storage,
-  { accountReference, now = Date.now } = {},
+  { accountReference, now = Date.now, requireMonthlyAdmission = false } = {},
 ) {
   check(
     id(accountReference) && typeof storage?.transaction === "function",
@@ -60,14 +60,19 @@ export function createSharedConsumptionAuthority(
             status: "consumer_operation_already_claimed",
           };
         }
-        const budget = await reserveMonthlyBackupBudget({
-          transaction: (fn) => fn(tx),
-        }, {
-          ...request.budget,
-          requestId: request.operationId,
-          participant: request.participant,
-          forecastMicroUSD,
-        }, at);
+        const budget = await reserveMonthlyBackupBudget(
+          {
+            transaction: (fn) => fn(tx),
+          },
+          {
+            ...request.budget,
+            requestId: request.operationId,
+            participant: request.participant,
+            forecastMicroUSD,
+          },
+          at,
+          { requireAdmission: requireMonthlyAdmission },
+        );
         if (!budget.execute) return budget;
         const grant = {
           operationId: request.operationId,

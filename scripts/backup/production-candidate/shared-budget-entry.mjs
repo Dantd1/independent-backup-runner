@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import process from "node:process";
 import { createSharedAuthorityClient } from "./shared-authority-client.mjs";
 import { requireSafe as check } from "./http.mjs";
+import { prepareLedgerConsumer } from "./consumer-cutover.mjs";
 
 // No values in receipts. The HMAC is an existing, separately installed role key;
 // this adapter never issues one or falls back to legacy access.
@@ -10,6 +11,8 @@ export async function withSharedBudgetEntry(participant, {
   work,
   fetcher = fetch,
   now = Date.now,
+  operation,
+  operationId,
 } = {}) {
   check(
     ["staging", "vault", "recovery"].includes(participant) &&
@@ -19,7 +22,11 @@ export async function withSharedBudgetEntry(participant, {
   let client;
   const key = Buffer.from(env.SHARED_BUDGET_KEY || "");
   try {
-    const input = JSON.parse(env.SHARED_BUDGET_INPUT || "null");
+    const ledgerMode = env.SHARED_BUDGET_MODE === "ledger";
+    const input = JSON.parse(
+      (ledgerMode ? env.SHARED_BUDGET_BINDING : env.SHARED_BUDGET_INPUT) ||
+        "null",
+    );
     check(
       input?.participant === participant &&
         typeof input.accountReference === "string",
@@ -34,7 +41,15 @@ export async function withSharedBudgetEntry(participant, {
       now,
     });
     key.fill(0);
-    return await work({ authority: client, request: input });
+    const request = ledgerMode
+      ? await prepareLedgerConsumer(participant, input, {
+        authority: client,
+        operation,
+        operationId,
+        env,
+      })
+      : input;
+    return await work({ authority: client, request });
   } finally {
     key.fill(0);
     client?.dispose();

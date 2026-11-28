@@ -54,7 +54,7 @@ export async function runRecurringProductionCapture(
   {
     execution,
     coordinator,
-    operationId = randomUUID(),
+    operationId,
     env,
     now = Date.now,
     runtimeFactory,
@@ -62,6 +62,12 @@ export async function runRecurringProductionCapture(
   } = {},
 ) {
   const contract = productionContract(config.anchors);
+  check(
+    env?.SHARED_BUDGET_MODE !== "ledger" ||
+      /^gha-\d{1,20}-\d{1,4}-capture$/.test(operationId ?? ""),
+    "production_stable_operation_id_required",
+  );
+  operationId ??= randomUUID();
   validateBindings(contract, config.observed);
   check(
     execution?.limits && coordinator?.call &&
@@ -78,12 +84,17 @@ export async function runRecurringProductionCapture(
     maxDestinationBytes,
     maxUploadBytes: execution.limits.maxUploadBytes,
     maxSourceRequests: execution.limits.sourceLimits.maxRequests,
-    budget: {
-      monthUTC: new Date(at).toISOString().slice(0, 7),
-      observedAtUTC: config.quota.b2.observedAt,
-      reportedMonthSpendUpperMicroUSD:
-        execution.reportedMonthSpendUpperMicroUSD,
-    },
+    budget: env?.SHARED_BUDGET_MODE === "ledger"
+      ? {
+        source: "account_ledger",
+        monthUTC: new Date(at).toISOString().slice(0, 7),
+      }
+      : {
+        monthUTC: new Date(at).toISOString().slice(0, 7),
+        observedAtUTC: config.quota.b2.observedAt,
+        reportedMonthSpendUpperMicroUSD:
+          execution.reportedMonthSpendUpperMicroUSD,
+      },
   });
   if (!claim.execute) {
     return {

@@ -1,0 +1,36 @@
+{
+  "name": "xfinder-backup-coordinator-production-review",
+  "main": "coordinator-worker.mjs",
+  "compatibility_date": "2026-08-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "triggers": { "crons": [] },
+  "vars": {
+    "COORDINATOR_ENABLED": "false",
+    "CAPTURE_ENABLED": "false",
+    "REQUIRE_CADENCE_BASELINE": "true",
+    "INITIAL_DATABASE_CAPTURED_AT": "",
+    "SHARED_CONSUMERS_ENABLED": "false",
+    "REQUIRE_MONTHLY_ADMISSION": "false",
+    "MONTHLY_RECONCILIATION_ENABLED": "false",
+    "MONITOR_COMMISSIONING_ENABLED": "false",
+    "BACKUP_COMMISSIONING_ID": "",
+    "BACKUP_COMMISSIONING_EXPIRES_AT": "",
+    "PROJECT_REF": "pppppppppppppppppppp",
+    "BACKUP_REPOSITORY": "example/backup-production",
+    "BILLING_ACCOUNT_REFERENCE": "review-account-only"
+  },
+  "services": [
+    {
+      "binding": "MONITOR_COMMISSIONING",
+      "service": "xfinder-backup-monitor-production-review",
+      "entrypoint": "MonitorCommissioning"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "BACKUP_COORDINATOR", "class_name": "BackupCoordinator" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BackupCoordinator"] }]
+}

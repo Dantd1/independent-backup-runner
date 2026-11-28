@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { createBackupCoordinator } from "./coordinator-state.mjs";
 import { limitedBody } from "./limited-body.mjs";
 import { createSharedConsumptionAuthority } from "./shared-consumption.mjs";
+import { reconcileMonthlyAdmission } from "./monthly-admission.mjs";
 
 export class BackupCoordinator extends DurableObject {
   constructor(ctx, env) {
@@ -11,9 +12,11 @@ export class BackupCoordinator extends DurableObject {
       repository: env.BACKUP_REPOSITORY,
       requireInitialPoint: env.REQUIRE_CADENCE_BASELINE === "true",
       initialDatabaseCapturedAt: env.INITIAL_DATABASE_CAPTURED_AT,
+      requireMonthlyAdmission: env.REQUIRE_MONTHLY_ADMISSION === "true",
     });
     this.sharedConsumption = createSharedConsumptionAuthority(ctx.storage, {
       accountReference: env.BILLING_ACCOUNT_REFERENCE,
+      requireMonthlyAdmission: env.REQUIRE_MONTHLY_ADMISSION === "true",
     });
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS auth_nonces(role TEXT, nonce TEXT, expires INTEGER, PRIMARY KEY(role,nonce))",
@@ -33,6 +36,9 @@ export class BackupCoordinator extends DurableObject {
   }
   sharedBudgetStatus(input) {
     return this.sharedConsumption.status(input);
+  }
+  reconcileMonthly(input) {
+    return reconcileMonthlyAdmission(this.ctx.storage, input);
   }
   assertLive(input) {
     return this.coordinator.assertLive(input.operationId);
@@ -84,6 +90,7 @@ export class BackupCoordinator extends DurableObject {
 }
 
 const routes = {
+  "/consumer/recovery/reconcile": ["recovery", "reconcileMonthly"],
   "/claim": ["runner", "claim"],
   "/assert": ["runner", "assertLive"],
   "/close": ["runner", "closeSources"],
@@ -182,6 +189,12 @@ export default {
         return reply(409, { status: "replay_denied" });
       }
       const input = JSON.parse(body);
+      if (
+        method === "reconcileMonthly" &&
+        env.MONTHLY_RECONCILIATION_ENABLED !== "true"
+      ) {
+        return reply(503, { status: "monthly_reconciliation_disabled" });
+      }
       if (method === "commissionMonitor") {
         if (
           env.MONITOR_COMMISSIONING_ENABLED !== "true" ||

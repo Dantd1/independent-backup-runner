@@ -32,6 +32,7 @@ try {
   const config = configFromEnv(process.env);
   if (process.env.SHARED_BUDGET_REQUIRED === "true") {
     const shared = await withSharedBudgetEntry("staging", {
+      operation: process.argv[2],
       work: ({ authority, request }) =>
         withSharedStagingProviders(config, request, {
           authority,

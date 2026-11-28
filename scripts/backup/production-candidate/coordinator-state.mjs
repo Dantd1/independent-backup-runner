@@ -22,6 +22,7 @@ export function createBackupCoordinator(
     now = Date.now,
     requireInitialPoint = false,
     initialDatabaseCapturedAt,
+    requireMonthlyAdmission = false,
   } = {},
 ) {
   check(
@@ -92,16 +93,21 @@ export function createBackupCoordinator(
         if (previousPoint > 0 && at - previousPoint < 12 * 3600000) {
           return { execute: false, status: "twelve_hour_interval_not_elapsed" };
         }
-        const budget = await reserveMonthlyBackupBudget({
-          transaction: (fn) => fn(tx),
-        }, {
-          ...request.budget,
-          participant: "production",
-          requestId: request.operationId,
-          forecastMicroUSD: downloadCostUpperMicroUSD(
-            request.maxDestinationBytes + 2 * 1024 * 1024,
-          ) + uploadStorageReserveMicroUSD(request.maxUploadBytes ?? 0),
-        }, at);
+        const budget = await reserveMonthlyBackupBudget(
+          {
+            transaction: (fn) => fn(tx),
+          },
+          {
+            ...request.budget,
+            participant: "production",
+            requestId: request.operationId,
+            forecastMicroUSD: downloadCostUpperMicroUSD(
+              request.maxDestinationBytes + 2 * 1024 * 1024,
+            ) + uploadStorageReserveMicroUSD(request.maxUploadBytes ?? 0),
+          },
+          at,
+          { requireAdmission: requireMonthlyAdmission },
+        );
         if (!budget.execute) {
           await tx.put("budget-status", { ...budget, at });
           return budget;
@@ -262,11 +268,22 @@ export function createBackupCoordinator(
       };
     },
     reserveMonitor(request) {
-      return reserveMonthlyBackupBudget(storage, {
-        ...request,
-        participant: "monitor",
-        forecastMicroUSD: downloadCostUpperMicroUSD(131072),
-      }, now());
+      return reserveMonthlyBackupBudget(
+        storage,
+        {
+          ...(requireMonthlyAdmission
+            ? {
+              requestId: request.requestId,
+              source: "account_ledger",
+              monthUTC: new Date(now()).toISOString().slice(0, 7),
+            }
+            : request),
+          participant: "monitor",
+          forecastMicroUSD: downloadCostUpperMicroUSD(131072),
+        },
+        now(),
+        { requireAdmission: requireMonthlyAdmission },
+      );
     },
   };
 }

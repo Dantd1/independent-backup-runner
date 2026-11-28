@@ -1,6 +1,7 @@
 // Review candidate only. A durable, shared transactional adapter is mandatory;
 // runner-local files and independent per-environment ledgers are insufficient.
 import { requireSafe as check } from "./http.mjs";
+import { readMonthlyAdmission } from "./monthly-admission.mjs";
 
 export const MONTHLY_BACKUP_BUDGET = Object.freeze({
   authorizedMicroUSD: 5000000,
@@ -39,6 +40,8 @@ export async function readMonthlyBackupBudget(storage, now = Date.now()) {
   check(amount(projected), "monthly_budget_overflow");
   return {
     month,
+    snapshotAtUTC: new Date(now).toISOString(),
+    admission: await readMonthlyAdmission(storage, now),
     status: projected >= MONTHLY_BACKUP_BUDGET.stopMicroUSD
       ? "blocked_before_ceiling"
       : "account_budget_observed",
@@ -57,23 +60,37 @@ export async function reserveMonthlyBackupBudget(
   storage,
   request,
   now = Date.now(),
+  { requireAdmission = false } = {},
 ) {
   const observed = Date.parse(request?.observedAtUTC);
+  const fromLedger = request?.source === "account_ledger";
   check(
-    Number.isFinite(now) && Number.isFinite(observed) && observed <= now &&
-      now - observed <= 1800000 &&
+    Number.isFinite(now) &&
+      (fromLedger
+        ? request.observedAtUTC === undefined &&
+          request.reportedMonthSpendUpperMicroUSD === undefined
+        : !requireAdmission && Number.isFinite(observed) && observed <= now &&
+          now - observed <= 1800000) &&
       typeof storage?.transaction === "function" &&
       /^[a-z0-9-]{1,100}$/.test(request?.requestId || "") &&
       ["staging", "production", "monitor", "vault", "recovery"].includes(
         request?.participant,
       ) &&
       amount(request.forecastMicroUSD) &&
-      amount(request.reportedMonthSpendUpperMicroUSD),
+      (fromLedger || amount(request.reportedMonthSpendUpperMicroUSD)),
     "monthly_budget_current_shared_input_required",
   );
   const month = new Date(now).toISOString().slice(0, 7);
   check(request.monthUTC === month, "monthly_budget_month_mismatch");
   return storage.transaction(async (tx) => {
+    if (fromLedger && !(await readMonthlyAdmission(tx, now)).ready) {
+      return {
+        execute: false,
+        status: "monthly_admission_required",
+        month,
+        earlyAlertRequired: true,
+      };
+    }
     const key = "monthly-backup-budget/" + month;
     const state = await tx.get(key) ??
       {
@@ -94,7 +111,9 @@ export async function reserveMonthlyBackupBudget(
     const prior = await tx.get(receiptKey);
     const observedUpper = Math.max(
       state.observedSpendUpperMicroUSD,
-      request.reportedMonthSpendUpperMicroUSD,
+      fromLedger
+        ? state.observedSpendUpperMicroUSD
+        : request.reportedMonthSpendUpperMicroUSD,
     );
     state.observedSpendUpperMicroUSD = observedUpper;
     if (prior) {
