@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import { boundedHttp, requireSafe as check } from "./http.mjs";
+import { sharedLeaseDeadline } from "./shared-lease.mjs";
 
 // One callback, one durable reservation. Providers receive only this fetcher;
 // errors, retries and restarts never release or duplicate the reservation.
@@ -18,6 +19,7 @@ export async function runSharedB2Operation(input, {
       Number.isSafeInteger(input?.maxUploadBytes) && input.maxUploadBytes >= 0,
     "shared_b2_dependencies_required",
   );
+  const startedAt = now();
   const reservation = await authority.reserve(input);
   if (!reservation.execute) {
     return { executed: false, status: reservation.status };
@@ -30,20 +32,10 @@ export async function runSharedB2Operation(input, {
     };
   let transport, uploadedBytes = 0, timer, closed = false;
   try {
-    check(
-      grant?.participant === input.participant &&
-        grant.operationId === input.operationId &&
-        grant.accountReference === input.accountReference &&
-        grant.maxDownloadBytes === input.maxDownloadBytes &&
-        grant.maxRequests === input.maxRequests &&
-        grant.maxUploadBytes === input.maxUploadBytes &&
-        grant.expiresAt > now() &&
-        grant.expiresAt - now() <= 25 * 60000,
-      "shared_b2_live_grant_required",
-    );
+    const localDeadline = sharedLeaseDeadline(input, grant, startedAt, now());
     const assertLive = async () => {
       check(
-        !closed && now() < grant.expiresAt &&
+        !closed && now() < localDeadline &&
           (await authority.assertLive(binding)).live === true,
         "shared_b2_lease_closed",
       );
@@ -51,7 +43,7 @@ export async function runSharedB2Operation(input, {
     transport = boundedHttp({
       maxRequests: grant.maxRequests,
       maxBytes: grant.maxDownloadBytes,
-      timeoutMs: Math.min(15000, grant.expiresAt - now()),
+      timeoutMs: Math.min(15000, localDeadline - now()),
       fetcher: async (url, options) => {
         await assertLive();
         return fetcher(url, options);
@@ -60,7 +52,7 @@ export async function runSharedB2Operation(input, {
     timer = setTimeout(() => {
       closed = true;
       transport.close();
-    }, grant.expiresAt - now());
+    }, localDeadline - now());
     const meteredFetch = async (url, options = {}) => {
       check(!closed && typeof url === "string", "shared_b2_request_required");
       const target = new URL(url);

@@ -1,4 +1,5 @@
 import { boundedHttp, requireSafe as check } from "./http.mjs";
+import { sharedLeaseDeadline } from "./shared-lease.mjs";
 import {
   downloadCostUpperMicroUSD,
   readMonthlyBackupBudget,
@@ -72,6 +73,7 @@ export function createSharedConsumptionAuthority(
           operationId: request.operationId,
           participant: request.participant,
           accountReference,
+          issuedAt: at,
           // A November reservation cannot finance December requests.
           expiresAt: Math.min(
             at + request.leaseMs,
@@ -137,6 +139,7 @@ export async function runSharedReadOperation(
       typeof allowRequest === "function",
     "shared_read_dependencies_required",
   );
+  const startedAt = now();
   const result = await authority.reserve(request);
   if (!result.execute) return { status: result.status, executed: false };
   const grant = result.grant,
@@ -147,23 +150,14 @@ export async function runSharedReadOperation(
     };
   let http, timer;
   try {
-    check(
-      grant?.operationId === request.operationId &&
-        grant.participant === request.participant &&
-        grant.accountReference === request.accountReference &&
-        grant.maxDownloadBytes === request.maxDownloadBytes &&
-        grant.maxRequests === request.maxRequests &&
-        Number.isFinite(grant.expiresAt) && grant.expiresAt > now() &&
-        grant.expiresAt - now() <= 25 * 60000,
-      "shared_live_grant_required",
-    );
+    const localDeadline = sharedLeaseDeadline(request, grant, startedAt, now());
     http = boundedHttp({
       maxRequests: grant.maxRequests,
       maxBytes: grant.maxDownloadBytes,
-      timeoutMs: Math.min(15000, grant.expiresAt - now()),
+      timeoutMs: Math.min(15000, localDeadline - now()),
       fetcher: async (url, options) => {
         check(
-          now() < grant.expiresAt && allowRequest(url, options) === true,
+          now() < localDeadline && allowRequest(url, options) === true,
           "shared_read_policy_or_expiry_rejected",
         );
         check(
@@ -173,7 +167,7 @@ export async function runSharedReadOperation(
         return fetcher(url, options);
       },
     });
-    timer = setTimeout(() => http.close(), grant.expiresAt - now());
+    timer = setTimeout(() => http.close(), localDeadline - now());
     const value = await work({ request: http.request, usage: http.usage });
     check(
       (await authority.assertLive(binding)).live === true,
