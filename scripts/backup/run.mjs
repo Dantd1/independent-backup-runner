@@ -33,12 +33,23 @@ try {
   if (process.env.SHARED_BUDGET_REQUIRED === "true") {
     const shared = await withSharedBudgetEntry("staging", {
       operation: process.argv[2],
-      work: ({ authority, request }) =>
-        withSharedStagingProviders(config, request, {
+      work: async ({ authority, request }) => {
+        const completed = await withSharedStagingProviders(config, request, {
           authority,
           allowRequest: () => true, // The B2 transport enforces provider hosts and bounded bodies.
           work: ({ providers: raw }) => execute(config, raw),
-        }),
+        });
+        if (process.argv[2] === "schedule-check") {
+          console.log(JSON.stringify({
+            telemetry: "shared_budget_status",
+            budget: await authority.status({
+              participant: "staging",
+              accountReference: request.accountReference,
+            }),
+          }));
+        }
+        return completed;
+      },
     });
     requireSafe(
       shared.executed === true,
